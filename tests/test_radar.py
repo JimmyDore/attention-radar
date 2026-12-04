@@ -230,6 +230,14 @@ class Snooze(Base):
             ar.save_opened("new", "b", NOW, path)
             self.assertEqual(ar.load_opened(path), {"new": {"activity": "b", "at": NOW}})
 
+    def test_unsnooze_drops_only_the_named_sessions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "s.json")
+            for terminal in ("a", "b", "c"):
+                ar.save_snooze(terminal, "x", NOW, path)
+            ar.unsnooze(["a", "c", "unknown"], path)
+            self.assertEqual(set(ar.load_snoozes(path)), {"b"})
+
     def test_save_keeps_live_entries_and_drops_expired(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "sub", "s.json")
@@ -1000,8 +1008,19 @@ class Render(Base):
                    self.row(project="acme", label="c")]
         out = ar.render(ar.Radar(snoozed=snoozed), "/p", NOW).splitlines()
         start = next(i for i, line in enumerate(out) if line.startswith("Snoozed (3)"))
-        names = [line.split(" | ")[0] for line in out[start + 1:start + 7]]
-        self.assertEqual(names, ["--ACME  ·  2", "--a", "--c", "-----", "--SIDE  ·  1", "--b"])
+        names = [line.split(" | ")[0] for line in out[start + 1:] if line == "-----" or not line.startswith("----")]
+        self.assertEqual(names[:8], ["--Unsnooze all 3", "-----", "--ACME  ·  2", "--a", "--c",
+                                     "-----", "--SIDE  ·  1", "--b"])
+
+    def test_snoozed_rows_can_be_unsnoozed_one_by_one_or_by_project(self):
+        snoozed = [ar.Row("w1", "t1", "a", "acme", ar.Verdict(ar.NEEDS), NOW, "", "r", pane_id="p1"),
+                   ar.Row("w1", "t2", "b", "acme", ar.Verdict(ar.NEEDS), NOW, "", "r", pane_id="p2"),
+                   ar.Row("w2", "t3", "c", "side", ar.Verdict(ar.NEEDS), NOW, "", "r", pane_id="p3")]
+        out = ar.render(ar.Radar(snoozed=snoozed), "/p", NOW)
+        self.assertIn('--Unsnooze all 3 | sfimage=sun.max bash="/p" param1="unsnooze" param2="t1" param3="t2" param4="t3"', out)
+        self.assertIn('----Unsnooze all 2 | sfimage=sun.max bash="/p" param1="unsnooze" param2="t1" param3="t2" ', out)
+        self.assertIn('----Unsnooze | sfimage=sun.max bash="/p" param1="unsnooze" param2="t3" ', out)
+        self.assertIn('----Open workspace | sfimage=arrow.up.forward.app bash="/p" param1="open" param2="w2" param3="p3"', out)
 
     def test_opened_row_goes_last_in_its_group(self):
         rows = [self.row(since=NOW - 600, label="a"), self.row(since=NOW - 7200, label="b")]

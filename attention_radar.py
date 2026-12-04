@@ -121,6 +121,8 @@ TEXTS = {
         "inbox_zero": "Inbox zero",
         "check": "to check: silent for {minutes} min",
         "snoozed": "Snoozed ({count})",
+        "unsnooze": "Unsnooze",
+        "unsnooze_all": "Unsnooze all {count}",
         "legend": "Legend",
         "focus": "Focus on this project",
         "focus_on": "Focus: {project} until {time}",
@@ -154,6 +156,8 @@ TEXTS = {
         "inbox_zero": "Inbox zéro",
         "check": "à vérifier : silencieuse depuis {minutes} min",
         "snoozed": "Snoozées ({count})",
+        "unsnooze": "Réveiller",
+        "unsnooze_all": "Tout réveiller ({count})",
         "legend": "Légende",
         "focus": "Focus sur ce projet",
         "focus_on": "Focus : {project} jusqu'à {time}",
@@ -689,6 +693,14 @@ def save_snooze(terminal_id, activity, now, path=None, until=None):
     snoozes = {k: v for k, v in load_snoozes(path).items() if v.get("until", 0) > now}
     snoozes[terminal_id] = {"until": until or next_morning(now), "activity": activity}
     _save_json(path, snoozes)
+
+
+def unsnooze(terminal_ids, path=None):
+    """Bring these sessions back into the menu now, before their snooze ends."""
+    path = path or CONFIG.snooze_file
+    snoozes = load_snoozes(path)
+    if any(t in snoozes for t in terminal_ids):
+        _save_json(path, {k: v for k, v in snoozes.items() if k not in terminal_ids})
 
 
 def load_sessions():
@@ -1277,6 +1289,30 @@ def _ignored_lines(ignored, rows, lost, plugin, now):
     return lines + _groups(rows, plugin, now, depth=1, actions=False)
 
 
+def _snoozed_lines(rows, plugin):
+    """Snoozed sessions by project, each one or a whole project one click from coming back."""
+    if not rows:
+        return []
+    unsnooze_all = _params(plugin, "unsnooze", *(r.terminal_id for r in rows))
+    lines = ["---", f"{text('snoozed', count=len(rows))} | sfimage=moon.zzz refresh=true {FLAGS}",
+             f"--{text('unsnooze_all', count=len(rows))} | sfimage=sun.max {unsnooze_all} refresh=true {FLAGS}"]
+    groups = {}
+    for row in rows:
+        groups.setdefault(row.project, []).append(row)
+    for project, members in groups.items():
+        everyone = _params(plugin, "unsnooze", *(r.terminal_id for r in members))
+        # refresh=true: a submenu parent needs an action of its own or SwiftBar greys it out.
+        lines += ["-----", f"--{_safe(project.upper())}  ·  {len(members)} | size=11 color={GREY} refresh=true {FLAGS}",
+                  f"----{text('unsnooze_all', count=len(members))} | sfimage=sun.max {everyone} refresh=true {FLAGS}"]
+        for row in members:
+            opener = _params(plugin, "open", row.workspace_id, row.pane_id)
+            lines.append(f"--{_safe(row.label)} | {opener} refresh=false {FLAGS}")
+            lines.append(f"----{text('open')} | sfimage=arrow.up.forward.app {opener} refresh=false {FLAGS}")
+            lines.append(f"----{text('unsnooze')} | sfimage=sun.max "
+                         f"{_params(plugin, 'unsnooze', row.terminal_id)} refresh=true {FLAGS}")
+    return lines
+
+
 def _paused_lines(rows, plugin):
     """Sessions you paused, by project: set aside like snoozed ones, not counted, one click from coming back."""
     if not rows:
@@ -1342,16 +1378,7 @@ def render(radar, plugin, now, focus=None, ignored=None, last_project=None):
         lines += ["---", f"{text('others', count=count)} | refresh=true {FLAGS}"]
         lines += _interrupted_lines(lost_others, plugin, depth=1) + (["-----"] if lost_others and others else [])
         lines += _groups(others, plugin, now, depth=1, focus=project)
-    if radar.snoozed:
-        lines += ["---", f"{text('snoozed', count=len(radar.snoozed))} | sfimage=moon.zzz refresh=true {FLAGS}"]
-        groups = {}
-        for row in radar.snoozed:
-            groups.setdefault(row.project, []).append(row)
-        for index, (name, members) in enumerate(groups.items()):
-            lines += (["-----"] if index else []) + [f"--{_safe(name.upper())}  ·  {len(members)} | size=11 color={GREY} {FLAGS}"]
-            for row in members:
-                opener = _params(plugin, "open", row.workspace_id, row.pane_id)
-                lines.append(f"--{_safe(row.label)} | {opener} refresh=false {FLAGS}")
+    lines += _snoozed_lines(radar.snoozed, plugin)
     lines += _paused_lines(radar.paused, plugin)
     lines += _ignored_lines(ignored, [r for r in radar.rows if r.project in ignored],
                             [r for r in radar.interrupted if r.project in ignored], plugin, now)
@@ -1696,7 +1723,7 @@ def main(argv, plugin):
     if argv[:1] == ["next"]:
         return go_next(now)
     if argv[:1] in (["open"], ["snooze"], ["focus"], ["unfocus"], ["ignore"], ["unignore"], ["resume"], ["resume-all"],
-                    ["dismiss"], ["pause"], ["resume-paused"], ["skip"]) and CONFIG.demo:
+                    ["dismiss"], ["pause"], ["resume-paused"], ["skip"], ["unsnooze"]) and CONFIG.demo:
         return 0
     if argv[:1] == ["resume"] and len(argv) > 2:
         resume(argv[1], argv[2])
@@ -1725,6 +1752,9 @@ def main(argv, plugin):
     if argv[:1] == ["snooze"]:
         until = float(argv[3]) if len(argv) > 3 and argv[3] else None
         save_snooze(argv[1], argv[2] if len(argv) > 2 else "", now, until=until)
+        return 0
+    if argv[:1] == ["unsnooze"]:
+        unsnooze([t for t in argv[1:] if t])
         return 0
     if argv[:1] == ["focus"] and len(argv) > 2:
         save_focus(argv[1], float(argv[2]))
