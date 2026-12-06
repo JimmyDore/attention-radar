@@ -22,7 +22,7 @@ A Claude Code session running in a Paradev terminal counts unless something is s
 | Status `shell`, but the turn ended on a question, or every background shell is a server listening on a TCP port | transcript, `ps` and `lsof` | Counted: a dev server never ends, so the session is waiting for you |
 | `ScheduleWakeup` or one-shot cron still to come | transcript | Hidden |
 | Recurring cron not deleted | transcript | Hidden |
-| Worker whose turn ended on a report to its orchestrator (opt-in, see below) | transcript, orchestrator records | Hidden, counted in the orchestrator's reports |
+| Worker whose turn ended on a report its orchestrator hasn't read yet (opt-in, see below) | transcript, orchestrator records | Hidden, counted in the orchestrator's reports |
 | Topic session whose status file for this turn says `quiet` or `working` | status file | Hidden: an orchestrator tick that found nothing for you |
 | Anything else | | Counted, oldest first in its project |
 | Terminal gone but the session never closed (shutdown, crash) | Paradev `host.db` | ↻ "Interrupted" at the top, counted, with **Resume** |
@@ -144,7 +144,8 @@ ACME  ·  3
 🟠  fix-login                         a session of its own
 ```
 
-- A worker whose last action before it stopped was a report to its orchestrator waits on the orchestrator. It leaves the menu and isn't counted: its report shows on the orchestrator's row. That holds only while the orchestrator's workspace has a live Claude to read the report, and only if the worker's own status file for that turn doesn't say it wants you (`approve`, `decisions`…): then it stays counted.
+- A worker whose last action before it stopped was a report to its orchestrator waits on the orchestrator. It leaves the menu and isn't counted: its report shows on the orchestrator's row. That holds only while the report sits unread in the orchestrator's `inbox/` and its workspace has a live Claude to read it, and only if the worker's own status file for that turn doesn't say it wants you (`approve`, `decisions`…): then it stays counted.
+- Once the orchestrator has moved the report to `handled/`, a worker still sitting on it comes back: had the orchestrator answered, the answer would have started a new turn there. A worker parked until a later message from its orchestrator can be snoozed until its next message.
 - A worker that stopped without reporting (a grill, a skill prompt), or kept working after its report and stopped later, is talking to you. It shows as an ordinary row, named after its topic, and is counted. So does a `waiting` report, which points you at the worker's terminal.
 - The orchestrator shows how many reports it hasn't read.
 - Topic sessions also write `~/.cache/topic-orchestrator/<topic>/status/<workspace id>.json` each turn: `{"label", "count", "next", "at", "terminal", …}`. A status written since the turn's prompt gives the row its label and hover text, and `quiet` or `working` keeps the session out of the count. Set the folders with `status_dirs`.

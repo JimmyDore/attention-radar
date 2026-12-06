@@ -646,7 +646,8 @@ class Orchestrator(Base):
             with open(os.path.join(topic, "inbox", "1-done.json"), "w") as handle:
                 handle.write("{}")
             self.assertEqual(ar.load_orchestrators(root),
-                             {"orch": {"topic": "billing", "workers": {"ww"}, "inbox": 1, "workspace": "wo"}})
+                             {"orch": {"topic": "billing", "workers": {"ww"}, "inbox": 1, "unread": set(),
+                                       "workspace": "wo"}})
 
     def test_load_a_root_that_is_itself_the_topic_finds_workers_from_reports(self):
         # The LPC layout: no workers/ folder, one topic per root.
@@ -660,7 +661,8 @@ class Orchestrator(Base):
                 with open(os.path.join(root, folder, f"{workspace}.json"), "w") as handle:
                     json.dump({"kind": "done", "workspace": workspace}, handle)
             self.assertEqual(ar.load_orchestrators([root]),
-                             {"orch": {"topic": "lpc-orchestrator", "workers": {"w-old", "w-new"}, "inbox": 1, "workspace": "wo"}})
+                             {"orch": {"topic": "lpc-orchestrator", "workers": {"w-old", "w-new"}, "inbox": 1,
+                                       "unread": {"w-new"}, "workspace": "wo"}})
 
 
 def report_call(kind="done"):
@@ -709,12 +711,13 @@ class HandOff(Base):
             {"id": "ww", "name": "ticket-42", "project": "acme", "terminals": [term("work")]},
         ]}
 
-    def build(self, worker, orch_live=True, inbox=1, statuses=None):
+    def build(self, worker, orch_live=True, inbox=1, statuses=None, read_by_orch=False):
         snap = self.snap()
         if not orch_live:
             snap["workspaces"][0]["terminals"] = []
         sessions = {"orch": {"status": "idle", "sessionId": "o"}, "work": {"status": "idle", "sessionId": "w"}}
-        orchestrators = {"orch": {"topic": "billing", "workers": {"ww"}, "inbox": inbox}}
+        orchestrators = {"orch": {"topic": "billing", "workers": {"ww"}, "inbox": inbox,
+                                  "unread": set() if read_by_orch else {"ww"}}}
         return ar.build(snap, sessions, set(), {}, NOW, subagents=lambda s: None, orchestrators=orchestrators,
                         read=lambda s: worker if s["sessionId"] == "w" else t(last_ts=NOW - 60), statuses=statuses)
 
@@ -747,6 +750,13 @@ class HandOff(Base):
     def test_no_live_orchestrator_to_read_the_report_means_you(self):
         radar = self.build(t(last_ts=NOW - 60, handed_off=True), orch_live=False)
         self.assertEqual([r.verdict.bucket for r in radar.rows], [ar.NEEDS])
+
+    def test_a_report_read_without_an_answer_means_you(self):
+        # client-answers, 2026-12-05: reported done, the orchestrator filed the report without
+        # answering it, and the worker sat hidden for hours while its findings waited on Jimmy.
+        radar = self.build(t(last_ts=NOW - 60, handed_off=True), read_by_orch=True)
+        worker = next(r for r in radar.rows if r.terminal_id == "work")
+        self.assertEqual((worker.verdict.bucket, worker.label), (ar.NEEDS, "ticket-42  ·  ↳ billing"))
 
     def test_orchestrator_label_shows_unread_reports(self):
         radar = self.build(t(last_ts=NOW - 60), inbox=3)

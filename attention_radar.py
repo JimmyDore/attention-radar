@@ -897,7 +897,8 @@ def _workspace_in(path):
 
 
 def load_orchestrators(roots=None):
-    """Orchestrator terminal -> its topic, its worker workspaces and its unread report count.
+    """Orchestrator terminal -> its topic, its worker workspaces, its unread report count and the
+    workspaces whose report it hasn't read yet.
 
     Each root is a topic folder or holds one folder per topic. A topic folder has orchestrator.json
     {"terminal": ...}, inbox/*.json for reports the orchestrator has not read yet, handled/*.json for
@@ -921,7 +922,8 @@ def load_orchestrators(roots=None):
             files = [*glob.glob(os.path.join(topic, "workers", "*.json")), *inbox,
                      *glob.glob(os.path.join(topic, "handled", "*.json"))]
             workers = {w for w in map(_workspace_in, files) if w} - {data.get("workspace")}
-            orchestrators[terminal] = {"topic": os.path.basename(topic), "workers": workers, "inbox": len(inbox)}
+            orchestrators[terminal] = {"topic": os.path.basename(topic), "workers": workers, "inbox": len(inbox),
+                                       "unread": {w for w in map(_workspace_in, inbox) if w}}
             if data.get("workspace"):
                 orchestrators[terminal]["workspace"] = data["workspace"]
     return orchestrators
@@ -999,12 +1001,13 @@ def build(snapshot, sessions, failed, snoozes, now, read=read_transcript, subage
             for i in (w["id"], t["id"])}
     # The terminal in orchestrator.json goes stale when the session is resumed in a new one: the workspace doesn't.
     orchestrating = {o["workspace"]: o for o in orchestrators.values() if o.get("workspace")}
-    # workspace -> (topic, whether its orchestrator is live to pick up a report)
+    # workspace -> (topic, whether its report still waits for a live orchestrator to read it)
     topics = {}
     for orch_terminal, orchestrator in orchestrators.items():
-        picked_up = orch_terminal in live or orchestrator.get("workspace") in live
+        live_orch = orch_terminal in live or orchestrator.get("workspace") in live
         for workspace_id in orchestrator["workers"]:
-            topics.setdefault(workspace_id, (orchestrator.get("topic") or "topic", picked_up))
+            unread = workspace_id in orchestrator.get("unread", ())
+            topics.setdefault(workspace_id, (orchestrator.get("topic") or "topic", live_orch and unread))
     ignored = set(CONFIG.ignore_projects)
     agents = matched = 0
     seen_sessions = set()
@@ -1045,7 +1048,8 @@ def build(snapshot, sessions, failed, snoozes, now, read=read_transcript, subage
                 turn = min(turn, transcript.you_at)
             if status and status.get("at", 0) < turn:
                 status = None
-            # Its turn ended on a report: the orchestrator answers it, or tells you to go there.
+            # Its turn ended on a report the orchestrator hasn't read yet: it answers it, or tells you to go there.
+            # Once read, an answer would have started a new turn here: a worker still on its report waits on you.
             # Unless the worker's own status says the next move is yours: a `done` report followed by
             # "approve: run /implement-prd here" waits on you, not on an orchestrator that may sleep for an hour.
             asks_you = bool(status) and status["label"] in WANTS_YOU
