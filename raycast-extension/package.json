@@ -44,6 +44,13 @@
       "subtitle": "Attention Radar",
       "description": "Snooze the session you opened last until its next message, then open the next one.",
       "mode": "no-view"
+    },
+    {
+      "name": "snooze-1h-and-next",
+      "title": "Snooze 1 h and Next",
+      "subtitle": "Attention Radar",
+      "description": "Snooze the session you opened last for an hour, then open the next one.",
+      "mode": "no-view"
     }
   ],
   "preferences": [

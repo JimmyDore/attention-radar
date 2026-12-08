@@ -103,14 +103,18 @@ export function age(since: number | null, now = Date.now() / 1000): string {
   return hours < 24 ? `${hours} h` : `${Math.round(hours / 24)} d`;
 }
 
-/** Snooze the current session until its next message. Returns the HUD text. */
-export async function snoozeCurrent(): Promise<string> {
+/** Snooze the current session until its next message, or for `seconds` when given. Returns the HUD text. */
+export async function snoozeCurrent(seconds?: number): Promise<string> {
   const data = await loadRadar();
   const current = data.current;
   if (!current || !current.waiting) return "No current session to snooze";
   if (current.snoozed) return `${current.label} is already snoozed`;
-  await snooze(current, data.snoozeChoices[0].until);
-  return `Snoozed ${current.label} until its next message`;
+  if (seconds === undefined) {
+    await snooze(current, data.snoozeChoices[0].until);
+    return `Snoozed ${current.label} until its next message`;
+  }
+  await snooze(current, Math.round(Date.now() / 1000) + seconds);
+  return `Snoozed ${current.label} for ${age(Date.now() / 1000 - seconds)}`;
 }
 
 /** For a no-view command: run it, say what happened in a HUD, never fail silently. */
