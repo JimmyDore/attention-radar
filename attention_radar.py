@@ -1612,10 +1612,38 @@ def pause(terminal_ids, sessions=None, table=None, kill=os.kill, hold=None, now=
     return paused
 
 
-def open_workspace(workspace_id, pane_id=""):
-    subprocess.run([CONFIG.cli, "workspaces", "open", "--local", workspace_id], timeout=20)
-    if pane_id:
-        subprocess.run([CONFIG.cli, "panes", "focus", "--workspace", workspace_id, "--pane", pane_id], timeout=20)
+FOCUS_TRIES = 8
+FOCUS_WAIT = 0.25
+
+
+def open_workspace(workspace_id, pane_id="", run=subprocess.run, sleep=time.sleep):
+    """Show the workspace, then bring the session's pane to the front.
+    A workspace not shown yet since the app started has no tabs on screen when `workspaces open` returns,
+    so a focus sent at once is lost and the app shows its first tab (often the setup script's). Focus
+    again until the pane's tab is the active one."""
+    run([CONFIG.cli, "workspaces", "open", "--local", workspace_id], timeout=20)
+    if not pane_id:
+        return
+    for attempt in range(FOCUS_TRIES):
+        run([CONFIG.cli, "panes", "focus", "--workspace", workspace_id, "--pane", pane_id],
+            capture_output=True, timeout=20)
+        if pane_in_front(workspace_id, pane_id, run):
+            return
+        sleep(FOCUS_WAIT)
+
+
+def pane_in_front(workspace_id, pane_id, run=subprocess.run):
+    done = run([CONFIG.cli, "panes", "list", "--workspace", workspace_id, "--json"],
+               capture_output=True, text=True, timeout=20)
+    try:
+        layout = json.loads(done.stdout)
+    except (TypeError, ValueError):
+        return True  # can't tell: don't keep pulling the user around
+    for area in (layout, layout.get("sidebar") or {}):
+        for tab in area.get("tabs") or []:
+            if any(pane.get("id") == pane_id for pane in tab.get("panes") or []):
+                return area.get("activeTabId") == tab.get("id")
+    return True  # the pane is gone: nothing to focus
 
 
 def load_snapshot():

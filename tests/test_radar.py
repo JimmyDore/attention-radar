@@ -1306,6 +1306,33 @@ class Settings(Base):
             self.assertEqual(ar.load_opened(opened)["t1"]["activity"], "2026-11-13T09:01:45Z")
             self.assertEqual(calls, [("w1", "")])
 
+    def test_open_focuses_again_until_the_pane_tab_is_in_front(self):
+        # A workspace not shown yet loses the first focus and opens on its first tab (the setup script's).
+        class Done:
+            def __init__(self, stdout=""):
+                self.stdout = stdout
+        actives = iter(["tab-setup", "tab-setup", "tab-agent"])
+        calls = []
+
+        def run(cmd, **_):
+            calls.append(cmd[1:3])
+            if cmd[1:3] == ["panes", "list"]:
+                return Done(json.dumps({"activeTabId": next(actives), "tabs": [
+                    {"id": "tab-setup", "panes": [{"id": "p-setup"}]},
+                    {"id": "tab-agent", "panes": [{"id": "p-agent"}]}]}))
+            return Done()
+        ar.open_workspace("w1", "p-agent", run=run, sleep=lambda _: None)
+        self.assertEqual(calls.count(["panes", "focus"]), 3)
+        self.assertEqual(calls[0], ["workspaces", "open"])
+
+    def test_open_gives_up_after_a_few_tries(self):
+        class Done:
+            stdout = json.dumps({"activeTabId": "tab-setup", "tabs": [
+                {"id": "tab-setup", "panes": [{"id": "p-setup"}]}, {"id": "tab-agent", "panes": [{"id": "p-agent"}]}]})
+        calls = []
+        ar.open_workspace("w1", "p-agent", run=lambda cmd, **_: calls.append(cmd[1:3]) or Done(), sleep=lambda _: None)
+        self.assertEqual(calls.count(["panes", "focus"]), ar.FOCUS_TRIES)
+
     def test_next_opens_the_next_row_now_and_marks_it_opened(self):
         import contextlib
         import io
