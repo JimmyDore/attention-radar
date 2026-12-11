@@ -986,6 +986,19 @@ def session_label(workspace, title, shared):
     return f"{label} › {title}" if shared and title else label
 
 
+def terminal_agent(terminal, sessions):
+    """The terminal's agent, as Paradev reports it, or a stand-in when a live Claude runs there anyway.
+
+    Paradev drops the agent when a Claude that a session started from its own shell ends: it inherits
+    the terminal id and its hooks, so its end reads as the parent's. The parent keeps running unseen."""
+    if terminal.get("agent"):
+        return terminal["agent"]
+    session = sessions.get(terminal.get("id"))
+    if session and session.get("kind", "interactive") == "interactive":
+        return {"id": "claude", "state": None}
+    return None
+
+
 def build(snapshot, sessions, failed, snoozes, now, read=read_transcript, subagents=newest_subagent_write,
           orchestrators=None, opened=None, bindings=None, dismissed=None, serving=None, paused=None,
           statuses=None):
@@ -997,7 +1010,7 @@ def build(snapshot, sessions, failed, snoozes, now, read=read_transcript, subage
     serving = serving or set()
     statuses = statuses or {}
     # Workspace and terminal ids holding a Claude, to tell whether an orchestrator is there to read a report.
-    live = {i for w in snapshot.get("workspaces", []) for t in w.get("terminals", []) if t.get("agent")
+    live = {i for w in snapshot.get("workspaces", []) for t in w.get("terminals", []) if terminal_agent(t, sessions)
             for i in (w["id"], t["id"])}
     # The terminal in orchestrator.json goes stale when the session is resumed in a new one: the workspace doesn't.
     orchestrating = {o["workspace"]: o for o in orchestrators.values() if o.get("workspace")}
@@ -1015,9 +1028,9 @@ def build(snapshot, sessions, failed, snoozes, now, read=read_transcript, subage
         if workspace.get("project") in ignored:
             continue
         panes = pane_ids(workspace)
-        shared = sum(1 for t in workspace.get("terminals", []) if t.get("agent")) > 1
+        shared = sum(1 for t in workspace.get("terminals", []) if terminal_agent(t, sessions)) > 1
         for terminal in workspace.get("terminals", []):
-            agent = terminal.get("agent")
+            agent = terminal_agent(terminal, sessions)
             if not agent:
                 continue
             agents += 1

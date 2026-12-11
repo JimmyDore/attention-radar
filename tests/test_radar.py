@@ -260,6 +260,13 @@ class Build(Base):
                         read=lambda s: transcript or t(last_ts=NOW - 60, last_ts_raw="r", last_text="Ship it?"),
                         subagents=lambda s: None, opened=opened)
 
+    def test_live_claude_shows_when_paradev_dropped_its_agent(self):
+        terminal = dict(term(), agent=None)
+        radar = self.build(snapshot(terminal), {"t1": {"status": "idle", "sessionId": "s", "kind": "interactive"}})
+        self.assertEqual([r.terminal_id for r in radar.rows], ["t1"])
+        self.assertEqual(self.build(snapshot(terminal), {}).rows, [])
+        self.assertEqual(self.build(snapshot(terminal), {"t1": {"status": "idle", "kind": "print"}}).rows, [])
+
     def test_opened_until_the_session_writes_again(self):
         sessions = {"t1": {"status": "idle", "sessionId": "s"}}
         self.assertTrue(self.build(snapshot(term()), sessions, opened={"t1": {"activity": "r"}}).rows[0].opened)
